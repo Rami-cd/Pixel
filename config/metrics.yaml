@@ -1,0 +1,143 @@
+as_of_date: 2026-11-30
+timezone: UTC
+
+currency_policy:
+  source_of_truth: invoices.currency
+  rule: Keep monetary totals grouped by currency. Do not add USD, EUR, or GBP.
+  conversion: No exchange-rate data is available.
+  fx_table: No foreign-exchange table is available; report money separately by currency.
+
+revenue_policy:
+  definition: Revenue means invoice amounts with invoices.status = paid.
+  excluded_statuses: [open, void, uncollectible]
+  customer_population_filter: Apply customers.is_test = FALSE to customer counts and revenue.
+
+customer_policy:
+  test_flag_filter: customers.is_test = FALSE
+  test_accounts: Rows with is_test = TRUE are internal test accounts and must be excluded from customer counts and revenue.
+  limitation: The flag is not a complete detector of internal or test accounts.
+  identity: Customer rows may contain duplicate entities; exact row counts and distinct-entity counts are different measures.
+  country: Country spellings vary, including US, USA, and United States; normalize spelling and whitespace before grouping.
+  status_quality: customers.status can be wrong; use subscription status for subscription activity and consult profiler findings.
+  derived_status_priority: Active when any related subscription is active; otherwise pending when any is pending; otherwise cancelled.
+
+time_policy:
+  month_boundary: Calendar month in UTC.
+  revenue_date: invoices.invoice_date
+  refund_date: refunds.refund_date
+  as_of_rule: Use the configured as_of_date; do not use the database clock.
+  latest_period: Treat a recent period with open or pending records, or data ending before the as-of cutoff, as potentially incomplete.
+
+metrics:
+  customer_count:
+    synonyms: [customers, customer count, accounts, account count]
+    definition: Count customer rows by customer_id; this is not a deduplicated entity count.
+    required_filters:
+      - Filter customers.is_test = FALSE for all customer counts.
+      - State that is_test may miss test-like accounts; consult profiler findings.
+    ambiguity_options:
+      - Raw customer rows
+      - Deduplicated customer entities
+      - Customers meeting an explicitly stated activity rule
+
+  new_customers:
+    synonyms: [new customers, signups, new accounts, customer acquisitions]
+    definition: Count customers by signup_date within the requested UTC calendar period.
+    required_filters:
+      - Filter customers.is_test = FALSE.
+      - Use explicit period boundaries and the configured as-of date.
+    ambiguity_options:
+      - Signup count in a stated period
+      - Net customer-base change in a stated period
+
+  active_subscriptions:
+    synonyms: [active subscriptions, current subscriptions, subscriptions in force]
+    definition: Count subscription rows whose status is active for the requested as-of date.
+    required_filters:
+      - Use subscriptions.status rather than customers.status.
+      - Check lifecycle dates and profiler findings for status contradictions.
+      - Exclude pending subscriptions from active counts.
+    ambiguity_options:
+      - Subscription rows currently marked active
+      - Customer entities with at least one active subscription
+      - Subscriptions active at another explicitly stated date
+
+  paid_revenue:
+    synonyms: [revenue, sales, paid revenue, collections]
+    definition: Sum invoice amounts where invoices.status is paid.
+    required_filters:
+      - Filter invoices.status = paid.
+      - Group and report by invoices.currency; never sum across currencies.
+      - Use invoices.invoice_date for invoice-month revenue.
+      - Use invoices.currency as the money currency; customers.currency is not authoritative.
+      - Filter customers.is_test = FALSE.
+      - State that is_test may miss test-like accounts; consult profiler findings.
+      - Do not count open, void, or uncollectible invoices as revenue.
+    ambiguity_options:
+      - Paid invoice amount by invoice date
+      - Amount billed including open invoices
+      - Net invoice revenue after refunds
+      - Revenue over a specified month or year
+
+  refunds:
+    synonyms: [refunds, refunded amount, refund volume]
+    definition: Sum refunds.amount in the invoice currency for refunds issued in the requested period.
+    required_filters:
+      - Use refunds.refund_date for the refund period.
+      - Group by the referenced invoice currency; do not combine currencies.
+      - Distinguish refund issue date from the original invoice date.
+
+  net_revenue:
+    synonyms: [net revenue, revenue net of refunds]
+    definition: Paid invoice amount less refunds attributed to those invoices, with the date basis stated.
+    required_filters:
+      - Keep totals separate by invoices.currency.
+      - State whether the period is based on invoice date or refund date.
+      - Do not treat open, void, or uncollectible invoices as paid revenue.
+      - Filter customers.is_test = FALSE.
+      - State that is_test may miss test-like accounts; consult profiler findings.
+
+  usage:
+    synonyms: [usage, activity, engagement, product activity]
+    definition: Analyze usage_events rows by event_timestamp and event_type in UTC.
+    required_filters:
+      - State the event period and whether the measure is events, customers with events, or event types.
+      - Exclude flagged test customers when the requested population is external customers, and disclose the flag limitation.
+
+  revenue_per_customer:
+    synonyms: [average revenue per customer, revenue per account, ARPC]
+    definition: Revenue divided by the explicitly defined customer population, reported separately by currency.
+    required_filters:
+      - State lifetime versus period basis.
+      - State paid versus billed invoice basis.
+      - Define the denominator and keep currencies separate.
+      - Filter customers.is_test = FALSE for the customer population and its associated revenue.
+      - State that is_test may miss test-like accounts; consult profiler findings.
+    ambiguity_options:
+      - Lifetime paid revenue per paying customer
+      - Period revenue per customer in that period
+      - Billed amount per billed customer
+
+ambiguity_options:
+  customer_activity:
+    prompt_when_unspecified: true
+    options:
+      - Subscription status at the configured as-of date
+      - Paid invoice within a stated lookback period
+      - Usage event within a stated lookback period
+  growth:
+    prompt_when_unspecified: true
+    options:
+      - Paid revenue change by currency
+      - Customer-base change
+      - Subscription or recurring-revenue change
+    required_detail: Specify comparison periods and whether the measure is count, amount, or percentage.
+  plan_popularity:
+    prompt_when_unspecified: true
+    options:
+      - Subscription count
+      - Active subscription count at a stated date
+      - Paid revenue by plan and currency
+
+data_notes:
+  november_2026_invoices: November 2026 has many open invoices, so paid revenue for that month may look artificially low.

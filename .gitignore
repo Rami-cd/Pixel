@@ -1,0 +1,12 @@
+*
+!.gitignore
+!README.md
+!requirements.txt
+!agent/
+!agent/answer.py
+!agent/profiler.py
+!agent/validator.py
+!config/
+!config/metrics.yaml
+!eval/
+!eval/schema_clean.sql
